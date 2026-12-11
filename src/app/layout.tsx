@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
 import { TrustBanner } from "@/components/TrustBanner";
-import { SITE_URL } from "@/lib/seo";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -17,7 +16,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
+  metadataBase: new URL("https://sarkarifilekit.vercel.app"),
+  verification: {
+    google: "kvpkDKlz2zaEGohSrCyV_n3IIsVElQhbv8i2UIumwJQ",
+  },
   title: {
     default: "SarkariFileKit — Every File. Every Form. Ready.",
     template: "%s | SarkariFileKit",
