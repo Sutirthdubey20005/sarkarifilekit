@@ -400,3 +400,70 @@ export async function unlockPdf(
     await loadingTask.destroy();
   }
 }
+
+export interface ExtractedPdfPageImage {
+  pageNumber: number;
+  blob: Blob;
+  url: string;
+  finalKB: number;
+  width: number;
+  height: number;
+  filename: string;
+}
+
+/**
+ * Extracts every page of a PDF into high-resolution JPG or PNG images
+ * directly inside the browser.
+ */
+export async function pdfToImages(
+  file: File,
+  format: "image/jpeg" | "image/png" = "image/jpeg",
+  scale = 2.0
+): Promise<ExtractedPdfPageImage[]> {
+  assertBrowserEnvironment();
+
+  const pdfjsLib = await getPdfJs();
+  const inputBytes = new Uint8Array(await file.arrayBuffer());
+  const loadingTask = pdfjsLib.getDocument({ data: inputBytes });
+  const pdfDoc = await loadingTask.promise;
+
+  const ext = format === "image/png" ? "png" : "jpg";
+  const baseName = file.name.replace(/\.pdf$/i, "") || "document";
+  const results: ExtractedPdfPageImage[] = [];
+
+  try {
+    const renderedPages = await renderPdfPagesAtScale(pdfDoc, scale);
+
+    for (let i = 0; i < renderedPages.length; i += 1) {
+      const { canvas } = renderedPages[i];
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => {
+            if (!b) {
+              reject(new Error(`Failed to render page ${i + 1}.`));
+              return;
+            }
+            resolve(b);
+          },
+          format,
+          format === "image/jpeg" ? 0.92 : undefined
+        );
+      });
+
+      results.push({
+        pageNumber: i + 1,
+        blob,
+        url: URL.createObjectURL(blob),
+        finalKB: Math.round((blob.size / 1024) * 100) / 100,
+        width: canvas.width,
+        height: canvas.height,
+        filename: `${baseName}-page-${i + 1}.${ext}`,
+      });
+    }
+
+    return results;
+  } finally {
+    await pdfDoc.cleanup();
+    await loadingTask.destroy();
+  }
+}

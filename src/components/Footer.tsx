@@ -4,7 +4,10 @@ const TOOL_LINKS = [
   { href: "/exam-pack-builder", label: "Exam Pack Builder" },
   { href: "/tools/photo-resizer", label: "Photo Resizer" },
   { href: "/tools/signature-resizer", label: "Signature Cleaner" },
+  { href: "/tools/background-remover", label: "Background Remover" },
+  { href: "/tools/format-converter", label: "Format Converter" },
   { href: "/tools/pdf-tools", label: "PDF Tools" },
+  { href: "/tools/age-calculator", label: "Age Calculator" },
   { href: "/exams", label: "Exams" },
 ] as const;
 

@@ -90,7 +90,37 @@ const QUICK_PRESETS: QuickPreset[] = [
     format: "image/jpeg",
     whitenSig: true,
   },
+  {
+    id: "bpsc-photo",
+    label: "BPSC Photo (250×250px, ≤25 KB)",
+    width: 250,
+    height: 250,
+    unit: "px",
+    dpi: 200,
+    minKB: 5,
+    maxKB: 25,
+    format: "image/jpeg",
+  },
+  {
+    id: "csbc-photo",
+    label: "CSBC Bihar (15–25 KB)",
+    width: 350,
+    height: 450,
+    unit: "px",
+    dpi: 200,
+    minKB: 15,
+    maxKB: 25,
+    format: "image/jpeg",
+  },
 ];
+
+const CROP_RATIOS = [
+  { id: "match", label: "Match Target", ratio: null },
+  { id: "passport", label: "Passport (3.5:4.5)", ratio: 3.5 / 4.5 },
+  { id: "square", label: "Square (1:1)", ratio: 1 },
+  { id: "sig", label: "Signature (2:1)", ratio: 2 },
+  { id: "postcard", label: "Postcard (4:6)", ratio: 4 / 6 },
+] as const;
 
 interface ImageStudioClientProps {
   defaultMode: "photo" | "signature";
@@ -126,6 +156,7 @@ export function ImageStudioClient({ defaultMode }: ImageStudioClientProps) {
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ProcessedImageResult | null>(null);
+  const [cropRatioId, setCropRatioId] = useState<string>("match");
 
   const urlsRef = useRef<{ src: string | null; out: string | null }>({
     src: null,
@@ -224,7 +255,10 @@ export function ImageStudioClient({ defaultMode }: ImageStudioClientProps) {
     }
   };
 
-  const aspect = width > 0 && height > 0 ? width / height : 3.5 / 4.5;
+  const targetAspect = width > 0 && height > 0 ? width / height : 3.5 / 4.5;
+  const selectedCropRatio =
+    CROP_RATIOS.find((r) => r.id === cropRatioId)?.ratio ?? targetAspect;
+  const aspect = selectedCropRatio;
   const fileExt =
     format === "image/png" ? "png" : format === "image/webp" ? "webp" : "jpg";
 
@@ -516,9 +550,27 @@ export function ImageStudioClient({ defaultMode }: ImageStudioClientProps) {
         {sourceUrl && (
           <div className="mt-6 space-y-6">
             <div>
-              <h2 className="mb-2 text-sm font-bold text-slate-800">
-                1. Adjust Crop Area
-              </h2>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-800">
+                  1. Adjust Crop Area (Passport &amp; Custom Ratios)
+                </h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {CROP_RATIOS.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setCropRatioId(r.id)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        cropRatioId === r.id
+                          ? "border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <ImageCropper
                 imageSrc={sourceUrl}
                 aspect={aspect}

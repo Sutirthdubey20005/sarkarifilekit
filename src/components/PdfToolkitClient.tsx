@@ -1,21 +1,25 @@
 "use client";
 
+import JSZip from "jszip";
 import { useEffect, useRef, useState } from "react";
 import {
   compressPdfToTargetKB,
   imagesToPdf,
   mergePdfs,
+  pdfToImages,
   unlockPdf,
+  type ExtractedPdfPageImage,
 } from "@/lib/pdf-engine";
 import { ValidationBadge } from "./ValidationBadge";
 
-type PdfTab = "compress" | "images-to-pdf" | "merge" | "unlock";
+type PdfTab = "compress" | "images-to-pdf" | "pdf-to-image" | "merge" | "unlock";
 
 const COMPRESS_PRESETS = [100, 200, 300, 500] as const;
 
 const TABS: Array<{ id: PdfTab; label: string }> = [
   { id: "compress", label: "Compress PDF to KB" },
-  { id: "images-to-pdf", label: "Images to PDF" },
+  { id: "images-to-pdf", label: "Images → PDF (Up to 30)" },
+  { id: "pdf-to-image", label: "PDF → Image (Extract JPG)" },
   { id: "merge", label: "Merge PDFs" },
   { id: "unlock", label: "Unlock e-Aadhaar / PDF" },
 ];
@@ -55,6 +59,17 @@ export function PdfToolkitClient() {
     pageCount: number;
   } | null>(null);
 
+  // PDF to Image tab state
+  const [extractPdfFile, setExtractPdfFile] = useState<File | null>(null);
+  const [extractFormat, setExtractFormat] = useState<"image/jpeg" | "image/png">(
+    "image/jpeg"
+  );
+  const [extractBusy, setExtractBusy] = useState(false);
+  const [extractError, setExtractError] = useState<string | null>(null);
+  const [extractedPages, setExtractedPages] = useState<ExtractedPdfPageImage[]>(
+    []
+  );
+
   // Merge PDFs tab state
   const [mergeFiles, setMergeFiles] = useState<File[]>([]);
   const [mergeBusy, setMergeBusy] = useState(false);
@@ -88,6 +103,7 @@ export function PdfToolkitClient() {
       if (
         candidate === "compress" ||
         candidate === "images-to-pdf" ||
+        candidate === "pdf-to-image" ||
         candidate === "merge" ||
         candidate === "unlock"
       ) {
@@ -106,8 +122,11 @@ export function PdfToolkitClient() {
     if (imgPdfResult?.url) created.push(imgPdfResult.url);
     if (mergeResult?.url) created.push(mergeResult.url);
     if (unlockResult?.url) created.push(unlockResult.url);
+    for (const p of extractedPages) {
+      created.push(p.url);
+    }
     urlsRef.current = created;
-  }, [compressResult, imgPdfResult, mergeResult, unlockResult]);
+  }, [compressResult, imgPdfResult, mergeResult, unlockResult, extractedPages]);
 
   useEffect(() => {
     return () => {
@@ -160,6 +179,44 @@ export function PdfToolkitClient() {
     } finally {
       setImgPdfBusy(false);
     }
+  };
+
+  const handleExtractPdfImages = async () => {
+    if (!extractPdfFile) return;
+    setExtractBusy(true);
+    setExtractError(null);
+
+    for (const page of extractedPages) {
+      URL.revokeObjectURL(page.url);
+    }
+
+    try {
+      const pages = await pdfToImages(extractPdfFile, extractFormat, 2.0);
+      setExtractedPages(pages);
+    } catch (err) {
+      setExtractError(
+        err instanceof Error ? err.message : "Failed to extract PDF pages."
+      );
+    } finally {
+      setExtractBusy(false);
+    }
+  };
+
+  const handleDownloadExtractedZip = async () => {
+    if (extractedPages.length === 0) return;
+    const zip = new JSZip();
+    for (const p of extractedPages) {
+      zip.file(p.filename, p.blob);
+    }
+    const blob = await zip.generateAsync({ type: "blob" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "pdf-extracted-pages.zip";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleMergePdfs = async () => {
@@ -215,9 +272,9 @@ export function PdfToolkitClient() {
           All-in-One Student PDF Toolkit
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Compress certificates to exact portal KB limits, combine images into a
-          PDF, merge mark sheets, or unlock password-protected e-Aadhaar PDFs —
-          with zero server uploads.
+          Compress certificates to exact KB limits, convert up to 30 photos to
+          PDF, extract PDF pages as JPG/PNG, merge PDFs, or unlock e-Aadhaar
+          PDFs — with zero server uploads.
         </p>
 
         {/* Tab Bar */}
@@ -240,7 +297,7 @@ export function PdfToolkitClient() {
                     window.history.replaceState(null, "", `#${tab.id}`);
                   }
                 }}
-                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm ${
                   active
                     ? "bg-[#1D4ED8] text-white shadow-xs"
                     : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
@@ -368,12 +425,14 @@ export function PdfToolkitClient() {
                   onChange={(e) => {
                     const selected = Array.from(e.target.files ?? []);
                     if (selected.length === 0) return;
-                    setImageFiles((prev) => [...prev, ...selected]);
+                    setImageFiles((prev) =>
+                      [...prev, ...selected].slice(0, 30)
+                    );
                     setImgPdfError(null);
                     e.target.value = "";
                   }}
                 />
-                Add Images (JPG / PNG / WebP)
+                Add Images ({imageFiles.length}/30)
               </label>
 
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
@@ -486,7 +545,138 @@ export function PdfToolkitClient() {
           </div>
         )}
 
-        {/* Tab 3: Merge PDFs */}
+        {/* Tab 3: PDF to Image (Extract JPG/PNG) */}
+        {activeTab === "pdf-to-image" && (
+          <div className="mt-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]">
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      if (!file) return;
+                      for (const p of extractedPages) URL.revokeObjectURL(p.url);
+                      setExtractPdfFile(file);
+                      setExtractedPages([]);
+                      setExtractError(null);
+                      e.target.value = "";
+                    }}
+                  />
+                  {extractPdfFile ? "Replace PDF" : "Select PDF"}
+                </label>
+
+                {extractPdfFile && (
+                  <span className="text-xs text-slate-600">
+                    {extractPdfFile.name} (
+                    {(extractPdfFile.size / 1024).toFixed(1)} KB)
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                <span>Extract As:</span>
+                {(
+                  [
+                    { id: "image/jpeg", label: "JPG" },
+                    { id: "image/png", label: "PNG" },
+                  ] as const
+                ).map((fmt) => (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => setExtractFormat(fmt.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                      extractFormat === fmt.id
+                        ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {extractPdfFile && (
+              <button
+                type="button"
+                disabled={extractBusy}
+                onClick={handleExtractPdfImages}
+                className="rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {extractBusy
+                  ? "Extracting Pages..."
+                  : `Extract PDF Pages as ${
+                      extractFormat === "image/png" ? "PNG" : "JPG"
+                    }`}
+              </button>
+            )}
+
+            {extractError && (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                {extractError}
+              </p>
+            )}
+
+            {extractedPages.length > 0 && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-slate-900">
+                    Extracted {extractedPages.length} page
+                    {extractedPages.length > 1 ? "s" : ""}
+                  </p>
+                  {extractedPages.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadExtractedZip}
+                      className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+                    >
+                      Download All Pages (.ZIP)
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {extractedPages.map((page) => (
+                    <div
+                      key={page.pageNumber}
+                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-3"
+                    >
+                      <div className="mb-2 flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800">
+                          Page {page.pageNumber}
+                        </span>
+                        <span className="font-mono text-slate-600">
+                          {page.finalKB.toFixed(1)} KB
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={page.url}
+                          alt={`Page ${page.pageNumber}`}
+                          className="max-h-48 rounded object-contain"
+                        />
+                      </div>
+                      <a
+                        href={page.url}
+                        download={page.filename}
+                        className="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-[#1D4ED8] bg-white px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-50"
+                      >
+                        Download {page.filename}
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 4: Merge PDFs */}
         {activeTab === "merge" && (
           <div className="mt-6 space-y-5">
             <label className="inline-flex cursor-pointer items-center rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]">
@@ -597,7 +787,7 @@ export function PdfToolkitClient() {
           </div>
         )}
 
-        {/* Tab 4: Unlock e-Aadhaar / Protected PDF */}
+        {/* Tab 5: Unlock e-Aadhaar / Protected PDF */}
         {activeTab === "unlock" && (
           <div className="mt-6 space-y-5">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600 sm:text-sm">
